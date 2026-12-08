@@ -1,6 +1,19 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFramework>net8.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <RootNamespace>PauloPong.Library</RootNamespace>
+
+    <!-- Library / NuGet metadata: this project is meant to be reused by other games. -->
+    <PackageId>PauloPong.Library</PackageId>
+    <Version>2.0.0</Version>
+    <Authors>Paulo</Authors>
+    <Description>A small, reusable 2D game framework on top of MonoGame: scenes with transitions, time scaling and hit-stop, input actions and axes, camera with screen shake, particles, tweens, timers, a built-in pixel font, shape drawing, state machines, object pools and JSON save storage.</Description>
+    <PackageTags>monogame;game;2d;engine;framework</PackageTags>
+
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <!-- Missing XML comments are not treated as errors/warnings for this library. -->
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="MonoGame.Framework.DesktopGL" Version="3.8.*">

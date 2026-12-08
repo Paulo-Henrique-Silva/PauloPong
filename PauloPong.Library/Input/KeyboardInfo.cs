@@ -68,5 +68,21 @@ namespace PauloPong.Library.Input
         {
             return CurrentState.IsKeyUp(key) && PreviousState.IsKeyDown(key);
         }
+
+        /// <summary>
+        /// Returns a value that indicates if any key was just pressed on the current frame.
+        /// </summary>
+        public bool WasAnyKeyJustPressed()
+        {
+            foreach (Keys key in CurrentState.GetPressedKeys())
+            {
+                if (PreviousState.IsKeyUp(key))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
     }
 }

@@ -1,14 +1,19 @@
 ﻿using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Content;
-using PauloPong.Library;
+using PauloPong.Library.Timers;
+using PauloPong.Library.Tweening;
 using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
 
 namespace PauloPong.Library.Scenes
 {
+    /// <summary>
+    /// A self-contained part of the game (menu, level, game over...). Only one scene is active at a time;
+    /// switch with <see cref="BaseGame.ChangeScene(Scene, SceneTransition)"/>.
+    /// </summary>
+    /// <remarks>
+    /// Life cycle: <see cref="Initialize"/> (which calls <see cref="LoadContent"/>) → every frame
+    /// <see cref="Update"/>, <see cref="Draw"/>, <see cref="DrawOverlay"/> → <see cref="Dispose()"/> (which calls <see cref="UnloadContent"/>).
+    /// </remarks>
     public abstract class Scene : IDisposable
     {
         /// <summary>
@@ -20,6 +25,16 @@ namespace PauloPong.Library.Scenes
         protected ContentManager Content { get; }
 
         /// <summary>
+        /// Delayed and repeating actions owned by this scene. Updated automatically before <see cref="Update"/>.
+        /// </summary>
+        public TimerManager Timers { get; } = new();
+
+        /// <summary>
+        /// Tweens owned by this scene. Updated automatically before <see cref="Update"/>.
+        /// </summary>
+        public TweenManager Tweens { get; } = new();
+
+        /// <summary>
         /// Gets a value that indicates if the scene has been disposed of.
         /// </summary>
         public bool IsDisposed { get; private set; }
@@ -27,14 +42,14 @@ namespace PauloPong.Library.Scenes
         /// <summary>
         /// Creates a new scene instance.
         /// </summary>
-        public Scene()
+        protected Scene()
         {
             // Create a content manager for the scene
-            Content = new ContentManager(BaseGame.Content.ServiceProvider);
-
-            // Set the root directory for content to the same as the root directory
-            // for the game's content.
-            Content.RootDirectory = BaseGame.Content.RootDirectory;
+            Content = new ContentManager(BaseGame.Content.ServiceProvider)
+            {
+                // Same root directory as the game's content.
+                RootDirectory = BaseGame.Content.RootDirectory
+            };
         }
 
         // Finalizer, called when object is cleaned up by garbage collector.
@@ -72,10 +87,16 @@ namespace PauloPong.Library.Scenes
         public virtual void Update(GameTime gameTime) { }
 
         /// <summary>
-        /// Draws this scene.
+        /// Draws the world of this scene. Called before the game's UI layer (<see cref="BaseGame.DrawUI"/>).
         /// </summary>
         /// <param name="gameTime">A snapshot of the timing values for the current frame.</param>
         public virtual void Draw(GameTime gameTime) { }
+
+        /// <summary>
+        /// Draws on top of everything else, including the game's UI layer. Use for pause screens, popups, fades.
+        /// </summary>
+        /// <param name="gameTime">A snapshot of the timing values for the current frame.</param>
+        public virtual void DrawOverlay(GameTime gameTime) { }
 
         /// <summary>
         /// Disposes of this scene.
@@ -89,7 +110,7 @@ namespace PauloPong.Library.Scenes
         /// <summary>
         /// Disposes of this scene.
         /// </summary>
-        /// <param name="disposing">'
+        /// <param name="disposing">
         /// Indicates whether managed resources should be disposed.  This value is only true when called from the main
         /// Dispose method.  When called from the finalizer, this will be false.
         /// </param>
@@ -102,9 +123,13 @@ namespace PauloPong.Library.Scenes
 
             if (disposing)
             {
+                Timers.Clear();
+                Tweens.Clear();
                 UnloadContent();
                 Content.Dispose();
             }
+
+            IsDisposed = true;
         }
     }
 }

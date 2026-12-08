@@ -96,6 +96,23 @@ namespace PauloPong.Library
         }
 
         /// <summary>
+        /// Returns a value that indicates whether the specified rectangle intersects with this circle.
+        /// </summary>
+        public bool Intersects(Rectangle rectangle)
+        {
+            float closestX = MathHelper.Clamp(X, rectangle.Left, rectangle.Right);
+            float closestY = MathHelper.Clamp(Y, rectangle.Top, rectangle.Bottom);
+            float dx = X - closestX;
+            float dy = Y - closestY;
+            return dx * dx + dy * dy < Radius * Radius;
+        }
+
+        /// <summary>
+        /// Returns a value that indicates whether the given point is inside this circle.
+        /// </summary>
+        public bool Contains(Vector2 point) => Vector2.DistanceSquared(Location.ToVector2(), point) < Radius * Radius;
+
+        /// <summary>
         /// Returns a value that indicates whether this circle and the specified object are equal
         /// </summary>
         /// <param name="obj">The object to compare with this circle.</param>

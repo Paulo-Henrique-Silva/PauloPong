@@ -3,18 +3,27 @@ using Microsoft.Xna.Framework.Content;
 using Microsoft.Xna.Framework.Graphics;
 using Microsoft.Xna.Framework.Input;
 using PauloPong.Library.Audio;
+using PauloPong.Library.Graphics;
 using PauloPong.Library.Input;
 using PauloPong.Library.Scenes;
 using System;
 
 namespace PauloPong.Library;
 
+/// <summary>
+/// Base class for a game made with this library. Owns the graphics device, sprite batch, input,
+/// audio, timing and scene management, and exposes them statically for convenient access.
+/// </summary>
+/// <remarks>
+/// Frame order: <see cref="Time"/> → input → audio → scene transition → scene timers/tweens → <see cref="Scene.Update"/>.
+/// Draw order: <see cref="Scene.Draw"/> → <see cref="DrawUI"/> → <see cref="Scene.DrawOverlay"/> → transition.
+/// </remarks>
 public class BaseGame : Game
 {
     internal static BaseGame s_instance;
 
     /// <summary>
-    /// Gets a reference to the Core instance.
+    /// Gets a reference to the game instance.
     /// </summary>
     public static BaseGame Instance => s_instance;
 
@@ -44,14 +53,19 @@ public class BaseGame : Game
     public static InputManager Input { get; private set; }
 
     /// <summary>
+    /// Gets a reference to the audio control system.
+    /// </summary>
+    public static AudioController Audio { get; private set; }
+
+    /// <summary>
     /// Gets or Sets a value that indicates if the game should exit when the esc key on the keyboard is pressed.
     /// </summary>
     public static bool ExitOnEscape { get; set; }
 
     /// <summary>
-    /// Exit the game immediately 
+    /// Gets or Sets a value that indicates if F11 / Alt+Enter toggle full screen.
     /// </summary>
-    private static bool _exitGameNow = false;
+    public static bool FullScreenShortcutEnabled { get; set; } = true;
 
     /// <summary>
     /// Gets Player Screen Width
@@ -69,9 +83,22 @@ public class BaseGame : Game
     public static Rectangle ScreenBounds => GraphicsDevice.PresentationParameters.Bounds;
 
     /// <summary>
-    /// Gets a reference to the audio control system.
+    /// Gets the center of the screen.
     /// </summary>
-    public static AudioController Audio { get; private set; }
+    public static Vector2 ScreenCenter => new(ScreenWidth * 0.5f, ScreenHeight * 0.5f);
+
+    /// <summary>
+    /// Gets the scene that is currently running.
+    /// </summary>
+    public static Scene ActiveScene => s_activeScene;
+
+    /// <summary>
+    /// Gets a value that indicates if a scene transition is playing.
+    /// </summary>
+    public static bool IsTransitioning => s_transition != null;
+
+    // Exit the game at the end of the current frame.
+    private static bool s_exitRequested;
 
     // The scene that is currently active.
     private static Scene s_activeScene;
@@ -79,8 +106,11 @@ public class BaseGame : Game
     // The next scene to switch to, if there is one.
     private static Scene s_nextScene;
 
+    // The transition currently playing, if any.
+    private static TransitionRunner s_transition;
+
     /// <summary>
-    /// Creates a new Core instance.
+    /// Creates a new game instance.
     /// </summary>
     /// <param name="title">The title to display in the title bar of the game window.</param>
     /// <param name="width">The initial width, in pixels, of the game window.</param>
@@ -88,22 +118,25 @@ public class BaseGame : Game
     /// <param name="fullScreen">Indicates if the game should start in fullscreen mode.</param>
     public BaseGame(string title, int width, int height, bool fullScreen)
     {
-        // Ensure that multiple cores are not created.
+        // Ensure that multiple games are not created.
         if (s_instance != null)
         {
-            throw new InvalidOperationException($"Only a single Core instance can be created");
+            throw new InvalidOperationException("Only a single BaseGame instance can be created.");
         }
 
         // Store reference to engine for global member access.
         s_instance = this;
 
         // Create a new graphics device manager.
-        Graphics = new GraphicsDeviceManager(this);
-
-        // Set the graphics defaults.
-        Graphics.PreferredBackBufferWidth = width;
-        Graphics.PreferredBackBufferHeight = height;
-        Graphics.IsFullScreen = fullScreen;
+        Graphics = new GraphicsDeviceManager(this)
+        {
+            PreferredBackBufferWidth = width,
+            PreferredBackBufferHeight = height,
+            IsFullScreen = fullScreen,
+            // Keep the back buffer size when going full screen, so game coordinates never change.
+            HardwareModeSwitch = true,
+            SynchronizeWithVerticalRetrace = true,
+        };
 
         // Apply the graphic presentation changes.
         Graphics.ApplyChanges();
@@ -111,67 +144,61 @@ public class BaseGame : Game
         // Set the window title.
         Window.Title = title;
 
-        // Set the core's content manager to a reference of the base Game's
-        // content manager.
+        // Set the core's content manager to a reference of the base Game's content manager.
         Content = base.Content;
-
-        // Set the root directory for content.
         Content.RootDirectory = "Content";
 
-        // Mouse is visible by default.
         IsMouseVisible = true;
-
-        // Exit on escape is false by default
         ExitOnEscape = false;
     }
 
     protected override void Initialize()
     {
-        base.Initialize();
-
-        // Set the core's graphics device to a reference of the base Game's
-        // graphics device.
+        // The graphics device already exists here, and base.Initialize() calls LoadContent(),
+        // so the shared services are created first to be usable from LoadContent.
         GraphicsDevice = base.GraphicsDevice;
-
-        // Create the sprite batch instance.
         SpriteBatch = new SpriteBatch(GraphicsDevice);
-
-        // Create a new input manager.
+        Primitives.Initialize(GraphicsDevice);
         Input = new InputManager();
-
         Audio = new AudioController();
+
+        base.Initialize();
     }
 
     protected override void UnloadContent()
     {
-        // Dispose of the audio controller.
+        s_activeScene?.Dispose();
+        s_activeScene = null;
+
         Audio.Dispose();
+        Primitives.Dispose();
 
         base.UnloadContent();
     }
 
     protected override void Update(GameTime gameTime)
     {
-        // Update the input manager.
+        Time.Update(gameTime);
         Input.Update(gameTime);
-
         Audio.Update();
 
-        if (ExitOnEscape && Input.Keyboard.IsKeyDown(Keys.Escape) || _exitGameNow)
+        if ((ExitOnEscape && Input.Keyboard.WasKeyJustPressed(Keys.Escape)) || s_exitRequested)
         {
             Exit();
+            return;
         }
 
-        // if there is a next scene waiting to be switch to, then transition
-        // to that scene.
-        if (s_nextScene != null)
+        if (FullScreenShortcutEnabled && WasFullScreenShortcutPressed())
         {
-            TransitionScene();
+            ToggleFullScreen();
         }
 
-        // If there is an active scene, update it.
+        UpdateSceneChange();
+
         if (s_activeScene != null)
         {
+            s_activeScene.Timers.Update(Time.DeltaTime, Time.UnscaledDeltaTime);
+            s_activeScene.Tweens.Update(Time.DeltaTime, Time.UnscaledDeltaTime);
             s_activeScene.Update(gameTime);
         }
 
@@ -180,73 +207,114 @@ public class BaseGame : Game
 
     protected override void Draw(GameTime gameTime)
     {
-        // If there is an active scene, draw it.
-        if (s_activeScene != null)
-        {
-            s_activeScene.Draw(gameTime);
-        }
+        s_activeScene?.Draw(gameTime);
+
+        DrawUI(gameTime);
+
+        s_activeScene?.DrawOverlay(gameTime);
+
+        s_transition?.Draw(SpriteBatch, ScreenBounds);
 
         base.Draw(gameTime);
     }
 
-    public static void ExitGame() => _exitGameNow = true;
+    /// <summary>
+    /// Draws the UI layer (for example, a UI library such as Gum). Called after <see cref="Scene.Draw"/>
+    /// and before <see cref="Scene.DrawOverlay"/>, so scene overlays and transitions stay on top of the UI.
+    /// </summary>
+    protected virtual void DrawUI(GameTime gameTime) { }
 
-    public static void ChangeScene(Scene next)
+    /// <summary>
+    /// Requests the game to exit at the start of the next frame.
+    /// </summary>
+    public static void ExitGame() => s_exitRequested = true;
+
+    /// <summary>
+    /// Switches between window and full screen. The back buffer size is kept.
+    /// </summary>
+    public static void ToggleFullScreen() => Graphics.ToggleFullScreen();
+
+    /// <summary>
+    /// Changes the active scene at the start of the next frame, optionally with a visual transition.
+    /// </summary>
+    /// <param name="next">The scene to switch to.</param>
+    /// <param name="transition">Optional transition, for example <see cref="FadeTransition"/>.</param>
+    public static void ChangeScene(Scene next, SceneTransition transition = null)
     {
-        // Only set the next scene value if it is not the same
-        // instance as the currently active scene.
-        if (s_activeScene != next)
+        // Ignore requests to switch to the current scene or while another transition is running.
+        if (next == null || s_activeScene == next || s_transition != null)
         {
-            s_nextScene = next;
+            return;
+        }
+
+        s_nextScene = next;
+        s_transition = transition != null ? new TransitionRunner(transition) : null;
+    }
+
+    private static void UpdateSceneChange()
+    {
+        if (s_transition != null)
+        {
+            if (s_transition.Update(Time.UnscaledDeltaTime))
+            {
+                SwapScene();
+            }
+
+            if (s_transition.IsFinished)
+            {
+                s_transition = null;
+            }
+
+            return;
+        }
+
+        if (s_nextScene != null)
+        {
+            SwapScene();
         }
     }
 
-    private static void TransitionScene()
+    private static void SwapScene()
     {
-        // If there is an active scene, dispose of it.
-        if (s_activeScene != null)
+        if (s_nextScene == null)
         {
-            s_activeScene.Dispose();
+            return;
         }
 
-        // Force the garbage collector to collect to ensure memory is cleared.
+        s_activeScene?.Dispose();
+
+        // Scenes can hold many assets: collect now, during the transition, instead of mid-game.
         GC.Collect();
 
-        // Change the currently active scene to the new scene.
         s_activeScene = s_nextScene;
-
-        // Null out the next scene value so it does not trigger a change over and over.
         s_nextScene = null;
 
-        // If the active scene now is not null, initialize it.
-        // Remember, just like with Game, the Initialize call also calls the
-        // Scene.LoadContent
-        if (s_activeScene != null)
-        {
-            s_activeScene.Initialize();
-        }
+        Time.ResetScale();
+
+        // Initialize also calls Scene.LoadContent.
+        s_activeScene.Initialize();
+    }
+
+    private static bool WasFullScreenShortcutPressed()
+    {
+        KeyboardInfo keyboard = Input.Keyboard;
+        bool altDown = keyboard.IsKeyDown(Keys.LeftAlt) || keyboard.IsKeyDown(Keys.RightAlt);
+        return keyboard.WasKeyJustPressed(Keys.F11) || (altDown && keyboard.WasKeyJustPressed(Keys.Enter));
     }
 
     /// <summary>
-    /// The the Y coordinate to the center of the screen relative to a sprite
+    /// The Y coordinate that centers an object of the given height on the screen.
     /// </summary>
-    /// <param name="spriteHeight"></param>
-    /// <returns></returns>
-    public static float GetYCenterRelativeToSprite(int spriteHeight) => (float)((ScreenHeight * 0.5) - (spriteHeight * 0.5));
+    public static float GetYCenterRelativeToSprite(float spriteHeight) => (ScreenHeight - spriteHeight) * 0.5f;
 
     /// <summary>
-    /// The the X coordinate to the center of the screen relative to a sprite
+    /// The X coordinate that centers an object of the given width on the screen.
     /// </summary>
-    /// <param name="spriteWidth"></param>
-    /// <returns></returns>
-    public static float GetXCenterRelativeToSprite(int spriteWidth) => (float)((ScreenWidth * 0.5) - (spriteWidth * 0.5));
+    public static float GetXCenterRelativeToSprite(float spriteWidth) => (ScreenWidth - spriteWidth) * 0.5f;
 
     /// <summary>
-    /// The position of the center of the screen relative to a sprite size.
+    /// The top-left position that centers an object of the given size on the screen.
     /// </summary>
-    /// <param name="spriteWidth"></param>
-    /// <param name="spriteHeight"></param>
-    /// <returns></returns>
-    public static Vector2 GetScreenCenterRelativeToSprite(int spriteWidth, int spriteHeight) 
-        => new Vector2(GetXCenterRelativeToSprite(spriteWidth), GetYCenterRelativeToSprite(spriteHeight));
+    public static Vector2 GetScreenCenterRelativeToSprite(float spriteWidth, float spriteHeight)
+        => new(GetXCenterRelativeToSprite(spriteWidth), GetYCenterRelativeToSprite(spriteHeight));
 }

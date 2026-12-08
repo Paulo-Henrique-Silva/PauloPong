@@ -1,12 +1,11 @@
 ﻿using Microsoft.Xna.Framework;
 using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
 
 namespace PauloPong.Library.Graphics
 {
+    /// <summary>
+    /// A sprite that plays an <see cref="Animation"/>.
+    /// </summary>
     public class AnimatedSprite : Sprite
     {
         private int _currentFrame;
@@ -16,7 +15,7 @@ namespace PauloPong.Library.Graphics
         private Animation _animation;
 
         /// <summary>
-        /// Gets or Sets the animation for this animated sprite.
+        /// Gets or Sets the animation for this animated sprite. Setting it restarts playback.
         /// </summary>
         public Animation Animation
         {
@@ -24,18 +23,55 @@ namespace PauloPong.Library.Graphics
             set
             {
                 _animation = value;
-                Region = _animation.Frames[0];
+                Restart();
             }
         }
 
-        public AnimatedSprite()
-        {
-            
-        }
+        /// <summary>
+        /// Gets or Sets whether the animation loops. When false, it stops on the last frame.
+        /// </summary>
+        public bool IsLooping { get; set; } = true;
+
+        /// <summary>
+        /// Gets or Sets whether the animation is playing.
+        /// </summary>
+        public bool IsPlaying { get; set; } = true;
+
+        /// <summary>
+        /// Gets or Sets the playback speed multiplier (1 = normal).
+        /// </summary>
+        public float Speed { get; set; } = 1f;
+
+        /// <summary>
+        /// Gets the index of the frame being shown.
+        /// </summary>
+        public int CurrentFrame => _currentFrame;
+
+        /// <summary>
+        /// Raised when a non-looping animation reaches its last frame, or each time a looping one wraps around.
+        /// </summary>
+        public event Action AnimationCompleted;
+
+        public AnimatedSprite() { }
 
         public AnimatedSprite(Animation animation)
         {
             Animation = animation;
+        }
+
+        /// <summary>
+        /// Restarts the animation from its first frame.
+        /// </summary>
+        public void Restart()
+        {
+            _currentFrame = 0;
+            _elapsed = TimeSpan.Zero;
+            IsPlaying = true;
+
+            if (_animation != null && _animation.Frames.Count > 0)
+            {
+                Region = _animation.Frames[0];
+            }
         }
 
         /// <summary>
@@ -44,21 +80,37 @@ namespace PauloPong.Library.Graphics
         /// <param name="gameTime">A snapshot of the game timing values provided by the framework.</param>
         public void Update(GameTime gameTime)
         {
-            _elapsed += gameTime.ElapsedGameTime;
+            if (!IsPlaying || _animation == null || _animation.Frames.Count == 0 || _animation.Delay <= TimeSpan.Zero)
+            {
+                return;
+            }
 
-            if (_elapsed >= _animation.Delay)
+            _elapsed += gameTime.ElapsedGameTime * Speed;
+
+            while (_elapsed >= _animation.Delay)
             {
                 _elapsed -= _animation.Delay;
                 _currentFrame++;
 
                 if (_currentFrame >= _animation.Frames.Count)
                 {
-                    _currentFrame = 0;
+                    if (IsLooping)
+                    {
+                        _currentFrame = 0;
+                        AnimationCompleted?.Invoke();
+                    }
+                    else
+                    {
+                        _currentFrame = _animation.Frames.Count - 1;
+                        IsPlaying = false;
+                        Region = _animation.Frames[_currentFrame];
+                        AnimationCompleted?.Invoke();
+                        return;
+                    }
                 }
 
                 Region = _animation.Frames[_currentFrame];
             }
         }
-
     }
 }

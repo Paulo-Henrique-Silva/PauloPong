@@ -124,7 +124,23 @@ namespace PauloPong.Library.Audio
         /// <returns>The sound effect instance created by this method.</returns>
         public SoundEffectInstance PlaySoundEffect(SoundEffect soundEffect)
         {
-            return PlaySoundEffect(soundEffect, 1.0f, 1.0f, 0.0f, false);
+            // Pitch 0 = original pitch (1 would be one octave up).
+            return PlaySoundEffect(soundEffect, 1.0f, 0.0f, 0.0f, false);
+        }
+
+        /// <summary>
+        /// Plays a sound effect with a small random pitch variation, which avoids the "machine gun"
+        /// effect when the same sound is played many times in a row.
+        /// </summary>
+        /// <param name="soundEffect">The sound effect to play.</param>
+        /// <param name="volume">The volume, from 0.0 to 1.0.</param>
+        /// <param name="basePitch">The pitch, from -1.0 to 1.0.</param>
+        /// <param name="pitchVariation">Maximum random pitch offset added to <paramref name="basePitch"/>.</param>
+        /// <param name="pan">The panning, from -1.0 (left) to 1.0 (right).</param>
+        public SoundEffectInstance PlaySoundEffectVaried(SoundEffect soundEffect, float volume = 1.0f, float basePitch = 0.0f, float pitchVariation = 0.08f, float pan = 0.0f)
+        {
+            float pitch = basePitch + Mathematics.Rng.Range(-pitchVariation, pitchVariation);
+            return PlaySoundEffect(soundEffect, volume, pitch, pan, false);
         }
 
         /// <summary>
@@ -139,13 +155,15 @@ namespace PauloPong.Library.Audio
         /// <returns>The sound effect instance created by this method.</returns>
         public SoundEffectInstance PlaySoundEffect(SoundEffect soundEffect, float volume, float pitch, float pan, bool isLooped)
         {
+            ArgumentNullException.ThrowIfNull(soundEffect);
+
             // Create an instance from the sound effect given.
             SoundEffectInstance soundEffectInstance = soundEffect.CreateInstance();
 
-            // Apply the volume, pitch, pan, and loop values specified.
-            soundEffectInstance.Volume = volume;
-            soundEffectInstance.Pitch = pitch;
-            soundEffectInstance.Pan = pan;
+            // Apply the volume, pitch, pan, and loop values specified (clamped to the valid ranges).
+            soundEffectInstance.Volume = Math.Clamp(volume, 0.0f, 1.0f);
+            soundEffectInstance.Pitch = Math.Clamp(pitch, -1.0f, 1.0f);
+            soundEffectInstance.Pan = Math.Clamp(pan, -1.0f, 1.0f);
             soundEffectInstance.IsLooped = isLooped;
 
             // Tell the instance to play
@@ -173,6 +191,28 @@ namespace PauloPong.Library.Audio
 
             MediaPlayer.Play(song);
             MediaPlayer.IsRepeating = isRepeating;
+        }
+
+        /// <summary>
+        /// Stops the song that is playing, if any.
+        /// </summary>
+        public void StopSong()
+        {
+            if (MediaPlayer.State != MediaState.Stopped)
+            {
+                MediaPlayer.Stop();
+            }
+        }
+
+        /// <summary>
+        /// Stops every sound effect that is playing.
+        /// </summary>
+        public void StopAllSoundEffects()
+        {
+            foreach (SoundEffectInstance instance in _activeSoundEffectInstances)
+            {
+                instance.Stop();
+            }
         }
 
         /// <summary>
@@ -210,6 +250,12 @@ namespace PauloPong.Library.Audio
         /// </summary>
         public void MuteAudio()
         {
+            // Muting twice would overwrite the stored volumes with 0.
+            if (IsMuted)
+            {
+                return;
+            }
+
             // Store the volume so they can be restored during ResumeAudio
             _previousSongVolume = MediaPlayer.Volume;
             _previousSoundEffectVolume = SoundEffect.MasterVolume;
@@ -226,6 +272,11 @@ namespace PauloPong.Library.Audio
         /// </summary>
         public void UnmuteAudio()
         {
+            if (!IsMuted)
+            {
+                return;
+            }
+
             // Restore the previous volume values.
             MediaPlayer.Volume = _previousSongVolume;
             SoundEffect.MasterVolume = _previousSoundEffectVolume;
@@ -261,7 +312,7 @@ namespace PauloPong.Library.Audio
         /// Disposes this audio controller and cleans up resources.
         /// </summary>
         /// <param name="disposing">Indicates whether managed resources should be disposed.</param>
-        protected void Dispose(bool disposing)
+        protected virtual void Dispose(bool disposing)
         {
             if (IsDisposed)
             {
