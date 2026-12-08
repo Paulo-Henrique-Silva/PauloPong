@@ -46,6 +46,6 @@ public static class Vector2Extensions
     /// <summary>Vector perpendicular to this one (rotated 90° counter-clockwise in screen space).</summary>
     public static Vector2 Perpendicular(this Vector2 v) => new(-v.Y, v.X);
 
-    /// <summary>Rounds both components — useful for pixel-perfect rendering.</summary>
-    public static Vector2 Round(this Vector2 v) => new(MathF.Round(v.X), MathF.Round(v.Y));
+    /// <summary>Returns a copy with both components rounded — useful for pixel-perfect rendering.</summary>
+    public static Vector2 Rounded(this Vector2 v) => new(MathF.Round(v.X), MathF.Round(v.Y));
 }
